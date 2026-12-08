@@ -76,7 +76,8 @@ p { margin: 0; }
 .district .fmts { display: flex; gap: 6px; justify-content: flex-end; }
 .district .fmt { flex: 0 0 calc((100% - 12px) / 3); text-align: center; font-size: var(--t-sm); padding: 6px 0; }
 
-.logo-dl + .templates, .templates + .logo-dl { margin-top: 20px; }
+.logo-dl + .templates, .templates + .logo-dl, .fonts + *, * + .fonts { margin-top: 20px; }
+.font-note { font-size: var(--t-sm); max-width: 22ch; text-align: right; }
 /* Runs edge to edge across the panel, like the line between the panel's parts */
 .res-rule { border: none; border-top: 1px solid var(--line); margin: 20px -22px 20px; }
 .res-rule + .res-callout { margin-top: 0; }
@@ -990,6 +991,9 @@ function introHTML(text) {
      title, description, button, source (small label above a link card's title)
      set, version files rows: the logo set, and optionally one version in it
      link         link rows: the address
+     font rows    type "font": title = font name and weight (e.g. Montserrat Black), description =
+                  what it's for, link = blank for Google Fonts, a web address, or a note like
+                  "Installed on district computers"
      preview      link rows: image in images/resources/, images/thumbnails/ or images/templates/
                   (or a web address) */
 const RES_SLUG = 'resources';
@@ -1067,15 +1071,36 @@ function renderResources() {
     return `<div class="tpl">${preview}<div class="body">${tool}<h3>${esc(title)}</h3>${r.description ? `<p>${esc(r.description)}</p>` : ''}
       <div class="actions"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${esc(r.button || 'Open')}</a></div></div></div>`;
   };
+  // Font rows: title = font name (with weight, like Montserrat Black); description = what it's for.
+  // Link column: blank = Google Fonts; a web address = where to get it; other text = shown instead of a button.
+  const fontRow = r => {
+    if (!r.title) return '';
+    const f = parseFont(r.title);
+    loadFont(f);
+    const raw = (r.link || '').trim();
+    const action = !raw
+      ? fontButton(f, { name: 'District Resources' })
+      : /^https?:/.test(raw) || isLink(raw)
+        ? `<a class="btn ghost" href="${esc(raw)}" target="_blank" rel="noopener">${esc(r.button || 'Get font')}</a>`
+        : `<span class="muted font-note">${esc(raw)}</span>`;
+    return `<div class="font-row">
+      <div class="role">${esc(r.description || 'Font')}</div>
+      <div class="sample" style="font-family:'${esc(f.family)}', sans-serif; font-weight:${f.weight}">
+        Richardson ISD<small>${esc(f.label)}</small></div>
+      ${action}
+    </div>`;
+  };
   // Rows of the same kind that sit next to each other share one grid
   const sectionBody = items => {
     const runs = [];
     items.forEach(r => {
-      const kind = resKey(r.type) === 'files' ? 'files' : 'link';
+      const kind = ['files', 'font'].includes(resKey(r.type)) ? resKey(r.type) : 'link';
       const last = runs[runs.length - 1];
       if (last && last.kind === kind) last.rows.push(r); else runs.push({ kind, rows: [r] });
     });
-    return runs.map(run => run.kind === 'files'
+    return runs.map(run => run.kind === 'font'
+      ? `<div class="fonts">${run.rows.map(fontRow).join('')}</div>`
+      : run.kind === 'files'
       ? `<div class="logo-dl">${run.rows.map(r => {
           const set = resKey(r.set).replace(/\s+/g, '-');
           if (!set) return '';
