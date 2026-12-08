@@ -1002,8 +1002,10 @@ function resourceFiles(set, onlyVersion) {
     const rest = m[1].slice(RES_SLUG.length + 1);
     const variant = known.find(v => rest.endsWith('-' + v)) || (rest.match(/-([a-z0-9]+-color)$/) || [])[1] || rest.split('-').pop();
     const full = rest.slice(0, rest.length - variant.length - 1);
-    if (!full.startsWith(set + '-')) return;
-    const version = full.slice(set.length + 1);
+    // A file can sit directly in the set (resources-pt-attend-full-color.png) or carry a
+    // version after it (resources-graphics-spirit-pattern-full-color.png)
+    if (full !== set && !full.startsWith(set + '-')) return;
+    const version = full === set ? '' : full.slice(set.length + 1);
     if (onlyVersion && version !== onlyVersion) return;
     if (!formatsFor(variant).includes(m[2])) return;
     ((versions[version] ||= {})[variant] ||= new Set()).add(m[2]);
@@ -1013,9 +1015,10 @@ function resourceFiles(set, onlyVersion) {
     const variants = Object.keys(v).sort((a, b) => variantRank(a) - variantRank(b) || a.localeCompare(b))
       .map(key => ({ key, formats: FORMATS.filter(f => v[key].has(f)) }));
     const png = [...variants.map(x => x.key).filter(x => x !== 'white'), 'white'].find(k => v[k]?.has('png'));
-    return { slug: RES_SLUG, file: `${set}-${version}`, version,
-      versionTitle: LABELS.names[version] || DEFAULT_TITLE[version] || humanize(version),
-      preview: png ? logoPath(RES_SLUG, `${set}-${version}`, png, 'png') : null, previewDark: png === 'white', variants };
+    const file = version ? `${set}-${version}` : set;
+    return { slug: RES_SLUG, file, version,
+      versionTitle: version ? LABELS.names[version] || DEFAULT_TITLE[version] || humanize(version) : '',
+      preview: png ? logoPath(RES_SLUG, file, png, 'png') : null, previewDark: png === 'white', variants };
   });
 }
 function renderResources() {
@@ -1075,7 +1078,10 @@ function renderResources() {
           if (!set) return '';
           const cards = resourceFiles(set, resKey(r.version).replace(/\s+/g, '-'));
           const name = r.title || LABELS.sets[set] || humanize(set);
-          return cards.map(t => fileCard(t, r.version ? (r.title || t.versionTitle) : cards.length > 1 ? `${name}: ${t.versionTitle}` : name, r.description)).join('');
+          const cardTitle = t => r.version ? (r.title || t.versionTitle)
+            : !t.version ? name
+            : cards.length > 1 ? `${name}: ${t.versionTitle}` : (r.title || t.versionTitle);
+          return cards.map(t => fileCard(t, cardTitle(t), r.description)).join('');
         }).join('')}</div>`
       : `<div class="templates">${run.rows.map(linkCard).join('')}</div>`).join('');
   };
