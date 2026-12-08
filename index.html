@@ -76,6 +76,11 @@ p { margin: 0; }
 .district .fmts { display: flex; gap: 6px; justify-content: flex-end; }
 .district .fmt { flex: 0 0 calc((100% - 12px) / 3); text-align: center; font-size: var(--t-sm); padding: 6px 0; }
 
+.logo-dl + .templates, .templates + .logo-dl { margin-top: 20px; }
+.res-callout { margin-top: 14px; display: flex; align-items: center; gap: 14px; padding: 14px 16px; background: var(--surface); border-radius: var(--radius-sm); color: var(--ink-2); text-decoration: none; font-size: var(--t-sm); line-height: 1.45; border: 1.5px solid transparent; transition: border-color .15s, background .15s; }
+.res-callout strong { display: block; color: var(--risd-blue); font-size: 16px; margin-bottom: 2px; }
+.res-callout .arrow { margin-left: auto; font-size: 20px; color: var(--risd-blue); }
+.res-callout:hover { border-color: var(--risd-blue); background: #fff; }
 .file-note { margin-top: 14px; padding: 12px 14px; background: var(--surface); border-radius: var(--radius-sm); font-style: italic; color: var(--ink-3); }
 .file-note h3 { font-size: var(--t-sm); font-weight: 700; margin-bottom: 2px; color: var(--ink-2) !important; }
 .file-note strong { font-weight: 700; color: var(--ink-2); }
@@ -355,6 +360,7 @@ footer { padding: 28px 0 40px; font-size: 14px; color: var(--ink-3); }
     </a>
     <nav aria-label="Main">
       <a href="#guidelines">RISD Guidelines</a>
+      <a href="#resources">District Resources</a>
       <a class="cta" href="#directory">Find Your Campus</a>
     </nav>
   </div>
@@ -381,6 +387,7 @@ const CONFIG = {
   CAMPUS_GID: '436706740',
   LOGOS_GID: '1229210911',               // optional "Logos" tab (see below)
   TEMPLATES_GID: '1188176969',           // optional "Templates" tab: wording on the template cards
+  RESOURCES_GID: '',                     // "Resources" tab: everything on the District Resources page
   LOGO_BASE: 'images/logos/',            // logos/<slug>/<slug>-<type>-<variant>.<ext>
   TEMPLATE_PREVIEW_BASE: 'images/templates/', // templates/<slug>-<template>.png
   DISTRICT_LOGO: 'images/logos/risd/risd-primary-full-color.png',
@@ -541,7 +548,7 @@ const FONT_ROLES = [
 /* =========================================================
    DATA LOADING
    ========================================================= */
-let campuses = [], logoRows = [], tplRows = [];
+let campuses = [], logoRows = [], tplRows = [], resRows = [];
 
 function parseCSV(text) {
   const rows = []; let row = [], cell = '', q = false;
@@ -578,12 +585,15 @@ async function fetchTab(gid) {
 let dataNotice = '';
 async function loadData() {
   if (!CONFIG.SHEET_ID) return [SAMPLE_CAMPUSES, SAMPLE_LOGOS];
-  const [c, l, t] = await Promise.allSettled([
+  const [c, l, t, r] = await Promise.allSettled([
     fetchTab(CONFIG.CAMPUS_GID),
     CONFIG.LOGOS_GID ? fetchTab(CONFIG.LOGOS_GID) : Promise.resolve([]),
-    CONFIG.TEMPLATES_GID ? fetchTab(CONFIG.TEMPLATES_GID) : Promise.resolve([])
+    CONFIG.TEMPLATES_GID ? fetchTab(CONFIG.TEMPLATES_GID) : Promise.resolve([]),
+    CONFIG.RESOURCES_GID ? fetchTab(CONFIG.RESOURCES_GID) : Promise.resolve([])
   ]);
   tplRows = t.status === 'fulfilled' ? t.value.filter(x => x.template) : [];
+  resRows = r.status === 'fulfilled' ? r.value.filter(x => x.type || x.title || x.section) : [];
+  if (r.status === 'rejected') console.warn('Resources tab didn’t load:', r.reason.message);
   if (t.status === 'rejected') console.warn('Templates tab didn’t load:', t.reason.message);
   const logos = l.status === 'fulfilled' ? l.value.filter(x => x.slug && x.type) : [];
   if (l.status === 'rejected') console.warn('Logos tab didn’t load:', l.reason.message);
@@ -965,6 +975,138 @@ function introHTML(text) {
   flush();
   return out.join('');
 }
+/* ---------- District Resources page (#resources) ----------
+   Runs from the sheet's "Resources" tab, one row per item, shown in row order:
+     section      heading the item appears under (e.g. Department logos, Graphics, Templates)
+     type         files  → files in the library: images/logos/resources/ (use the renamer,
+                           campus "District Resources"); "set" names the logo set
+                  link   → a card that opens a link: Google Slides, Canva, Drive folder, or a
+                           file on this site such as resources/style-guide.pdf
+                  intro  → text at the top of the page (same formatting as the intro column)
+                  section → a line of text under that section's heading
+     title, description, button, source (small label above a link card's title)
+     set, version files rows: the logo set, and optionally one version in it
+     link         link rows: the address
+     preview      link rows: image in images/resources/ (or a web address) */
+const RES_SLUG = 'resources';
+const resKey = t => (t || '').trim().toLowerCase();
+function resourceFiles(set, onlyVersion) {
+  const known = ['full-color-dark', 'full-color', 'one-color', 'black-white', 'white', ...Object.keys(LABELS.variants)].sort((a, b) => b.length - a.length);
+  const versions = {};
+  (MANIFEST?.[RES_SLUG] || []).forEach(name => {
+    const m = name.toLowerCase().match(/^(.+)\.(png|jpg|ai)$/);
+    if (!m || !m[1].startsWith(RES_SLUG + '-')) return;
+    const rest = m[1].slice(RES_SLUG.length + 1);
+    const variant = known.find(v => rest.endsWith('-' + v)) || (rest.match(/-([a-z0-9]+-color)$/) || [])[1] || rest.split('-').pop();
+    const full = rest.slice(0, rest.length - variant.length - 1);
+    if (!full.startsWith(set + '-')) return;
+    const version = full.slice(set.length + 1);
+    if (onlyVersion && version !== onlyVersion) return;
+    if (!formatsFor(variant).includes(m[2])) return;
+    ((versions[version] ||= {})[variant] ||= new Set()).add(m[2]);
+  });
+  return Object.keys(versions).sort((a, b) => rank(TYPE_ORDER, a) - rank(TYPE_ORDER, b) || a.localeCompare(b)).map(version => {
+    const v = versions[version];
+    const variants = Object.keys(v).sort((a, b) => variantRank(a) - variantRank(b) || a.localeCompare(b))
+      .map(key => ({ key, formats: FORMATS.filter(f => v[key].has(f)) }));
+    const png = [...variants.map(x => x.key).filter(x => x !== 'white'), 'white'].find(k => v[k]?.has('png'));
+    return { slug: RES_SLUG, file: `${set}-${version}`, version,
+      versionTitle: LABELS.names[version] || DEFAULT_TITLE[version] || humanize(version),
+      preview: png ? logoPath(RES_SLUG, `${set}-${version}`, png, 'png') : null, previewDark: png === 'white', variants };
+  });
+}
+function renderResources() {
+  $('#app').className = 'campus';
+  document.title = 'District Resources | Campus Mascot/Logo Library';
+  document.documentElement.style.setProperty('--campus', DISTRICT.colors[1].hex);
+  const pal = [{ hex: DISTRICT.colors[1].hex }];
+  const intro = resRows.filter(r => resKey(r.type) === 'intro').map(r => r.description).filter(Boolean).join('\n\n');
+
+  // Sections in the order they first appear on the tab
+  const sections = [];
+  resRows.forEach(r => {
+    const name = (r.section || '').trim();
+    if (!name || resKey(r.type) === 'intro') return;
+    let sec = sections.find(x => x.name === name);
+    if (!sec) sections.push(sec = { name, id: 'res-' + slugifySection(name), note: '', items: [] });
+    if (resKey(r.type) === 'section') sec.note = r.description || r.title || '';
+    else sec.items.push(r);
+  });
+
+  const fileCard = (t, title, desc) => `
+    <div class="dl-card">
+      <div class="stage${t.previewDark ? ' dark' : ''}">${t.preview ? `<img src="${t.preview}" alt="${esc(title)}" loading="lazy">` : `<div class="initials">${esc(initials(title))}</div>`}</div>
+      <div class="body">
+        <h3>${esc(title)}</h3>${desc ? `<p class="desc">${esc(desc)}</p>` : ''}
+        <table class="dl-table"><tbody>
+          ${t.variants.map(({ key: v, formats }) => `<tr><th scope="row">
+            <span class="swatch-dot" style="background:${dotColor(v, pal)}"></span>${esc(variantLabel(v))}</th>
+            <td>${formats.map(f => `<a class="fmt" href="${logoPath(RES_SLUG, t.file, v, f)}" download aria-label="${esc(title)}, ${esc(variantLabel(v))}, ${f.toUpperCase()}">${f.toUpperCase()}</a>`).join(' ')}</td></tr>`).join('')}
+        </tbody></table>
+      </div>
+    </div>`;
+  const linkCard = r => {
+    const raw = (r.link || '').trim();
+    if (!raw) return '';
+    const live = isLink(raw);
+    const url = /^https?:/.test(raw) ? previewLink(raw) : raw;
+    const tool = r.source ? `<div class="tool">${esc(r.source)}</div>` : '';
+    const title = r.title || 'Resource';
+    if (!live) return `<div class="tpl soon"><div class="body">${tool}<h3>${esc(title)}</h3><p>${esc(raw)}</p></div></div>`;
+    const pv = (r.preview || '').trim();
+    const preview = imgChain([pv && (/^https?:/.test(pv) ? pv : `images/resources/${pv}`), driveThumb(raw)], r.source || title);
+    return `<div class="tpl">${preview}<div class="body">${tool}<h3>${esc(title)}</h3>${r.description ? `<p>${esc(r.description)}</p>` : ''}
+      <div class="actions"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${esc(r.button || 'Open')}</a></div></div></div>`;
+  };
+  // Rows of the same kind that sit next to each other share one grid
+  const sectionBody = items => {
+    const runs = [];
+    items.forEach(r => {
+      const kind = resKey(r.type) === 'files' ? 'files' : 'link';
+      const last = runs[runs.length - 1];
+      if (last && last.kind === kind) last.rows.push(r); else runs.push({ kind, rows: [r] });
+    });
+    return runs.map(run => run.kind === 'files'
+      ? `<div class="logo-dl">${run.rows.map(r => {
+          const set = resKey(r.set).replace(/\s+/g, '-');
+          if (!set) return '';
+          const cards = resourceFiles(set, resKey(r.version).replace(/\s+/g, '-'));
+          const name = r.title || LABELS.sets[set] || humanize(set);
+          return cards.map(t => fileCard(t, r.version ? (r.title || t.versionTitle) : cards.length > 1 ? `${name}: ${t.versionTitle}` : name, r.description)).join('');
+        }).join('')}</div>`
+      : `<div class="templates">${run.rows.map(linkCard).join('')}</div>`).join('');
+  };
+
+  const jump = [...sections.map(sec => [sec.id, sec.name]), ['filetypes', 'File types']];
+  $('#app').innerHTML = `
+    <div class="campus-hero"><div class="wrap">
+      <a class="back" href="#">← Home</a>
+      <div class="row">
+        <div class="logo"><img src="${CONFIG.DISTRICT_LOGO}" alt="Richardson ISD logo"></div>
+        <div>
+          <h1>District Resources</h1>
+          <p class="meta">Department and program logos, common graphics, and templates</p>
+          <nav class="jump" aria-label="On this page">${jump.map(([id, l]) => `<a href="#resources/${id}">${esc(l)}</a>`).join('')}</nav>
+        </div>
+      </div>
+    </div></div>
+
+    ${intro ? `<section class="block intro-block" id="intro"><div class="wrap"><div class="intro-text">${introHTML(intro)}</div></div></section>` : ''}
+
+    ${sections.length ? sections.map(sec => `
+    <section class="block" id="${sec.id}"><div class="wrap">
+      <div class="block-head"><h2>${esc(sec.name)}</h2>${sec.note ? `<p class="muted">${esc(sec.note)}</p>` : ''}</div>
+      ${sectionBody(sec.items) || '<p class="muted">Nothing here yet.</p>'}
+    </div></section>`).join('') : `
+    <section class="block"><div class="wrap"><div class="empty">
+      <p><strong>District resources are on their way.</strong></p>
+      <p class="muted">Email <a href="${mailto(CONFIG.CONTACT_EMAIL, 'District resources')}">Kristin Odom</a> if you need something now.</p>
+    </div></div></section>`}
+
+    <section class="block" id="filetypes"><div class="wrap">${filetypesSection()}</div></section>
+    ${helpSection()}`;
+}
+const slugifySection = t => t.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 function districtFormats(v) {
   const list = formatsFor(v);
   if (!MANIFEST || !MANIFEST[DISTRICT.slug]) return list;
@@ -982,12 +1124,11 @@ function districtPanel() {
         ${DISTRICT.variants.filter(v => districtFormats(v).length).map(v => `<tr><th scope="row"><span class="swatch-dot" style="background:${v === 'full-color' ? DISTRICT.colors[1].hex : dotColor(v, [])}"></span>${VARIANT_LABELS[v]}</th>
           <td><div class="fmts">${districtFormats(v).map(f => `<a class="fmt" href="${logoPath(DISTRICT.slug, 'primary', v, f)}" download aria-label="RISD logo, ${VARIANT_LABELS[v]}, ${f.toUpperCase()}">${f.toUpperCase()}</a>`).join('')}</div></td></tr>`).join('')}
       </tbody></table>
-      <div class="file-note" id="filetypes">
-        <h3>Which file do I need?</h3>
-        <p><strong>JPG</strong> for Word documents, emails, and office printing.
-        <strong>PNG</strong> for screens: slides, websites, and social posts.
-        <strong>AI</strong> for vendors and print shops making shirts, banners, and promotional items. AI files won’t open on most computers, and that’s expected.</p>
-      </div>
+      <a class="res-callout" href="#resources">
+        <span><strong>District Resources</strong>
+        Department and program logos, common graphics, templates, and which file type to use.</span>
+        <span class="arrow" aria-hidden="true">→</span>
+      </a>
       ${allLogosButton(DISTRICT.slug, 'RISD logos', DISTRICT.zip_url)}
     </div>
     <div class="part" aria-label="RISD colors">
@@ -1133,16 +1274,19 @@ function renderCampus(c) {
     </div></section>` : ''}
 
 
-    <section class="block"><div class="wrap">
-      <div class="help">
-        <div><h3>Need something that isn’t here?</h3>
-          <p>Request a custom file, a different format, or help with a project.</p></div>
-        <a class="btn" href="${mailto(CONFIG.SE_EMAIL, `Brand request: ${c.name}`)}">Email Strategy and Engagement</a>
-      </div>
-    </div></section>`;
+    ${helpSection(c.name)}`;
 
 }
 
+function helpSection(name = 'District resources') {
+  return `<section class="block"><div class="wrap">
+      <div class="help">
+        <div><h3>Need something that isn’t here?</h3>
+          <p>Request a custom file, a different format, or help with a project.</p></div>
+        <a class="btn" href="${mailto(CONFIG.SE_EMAIL, `Brand request: ${name}`)}">Email Strategy and Engagement</a>
+      </div>
+    </div></section>`;
+}
 function fontIntro(fonts) {
   const custom = fonts.filter(f => CONFIG.CUSTOM_FONTS[f.family]).length;
   const lead = !custom ? 'All fonts are free from Google Fonts.'
@@ -1269,9 +1413,15 @@ function templates(c) {
    #dover         → Dover campus page
    #dover/colors  → Dover campus page, scrolled to colors
    ========================================================= */
-const HOME_ANCHORS = ['directory', 'guidelines', 'filetypes'];
+const HOME_ANCHORS = ['directory', 'guidelines'];
 function route() {
   const [slug, sub] = decodeURIComponent(location.hash.slice(1)).split('/');
+  if (slug === 'filetypes') { location.replace('#resources/filetypes'); return; }
+  if (slug === 'resources') {
+    renderResources();
+    sub ? document.getElementById(sub)?.scrollIntoView() : window.scrollTo(0, 0);
+    return;
+  }
   const campus = campuses.find(c => c.slug === slug);
   if (campus) {
     renderCampus(campus);
