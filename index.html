@@ -77,6 +77,8 @@ p { margin: 0; }
 .district .fmt { flex: 0 0 calc((100% - 12px) / 3); text-align: center; font-size: var(--t-sm); padding: 6px 0; }
 
 .logo-dl + .templates, .templates + .logo-dl { margin-top: 20px; }
+.res-rule { border: none; border-top: 1px solid var(--line); margin: 18px 0 0; }
+.res-rule + .res-callout { margin-top: 18px; }
 .res-callout { margin-top: 14px; display: flex; align-items: center; gap: 14px; padding: 14px 16px; background: var(--surface); border-radius: var(--radius-sm); color: var(--ink-2); text-decoration: none; font-size: var(--t-sm); line-height: 1.45; border: 1.5px solid transparent; transition: border-color .15s, background .15s; }
 .res-callout strong { display: block; color: var(--risd-blue); font-size: 16px; margin-bottom: 2px; }
 .res-callout .arrow { margin-left: auto; font-size: 20px; color: var(--risd-blue); }
@@ -1124,12 +1126,13 @@ function districtPanel() {
         ${DISTRICT.variants.filter(v => districtFormats(v).length).map(v => `<tr><th scope="row"><span class="swatch-dot" style="background:${v === 'full-color' ? DISTRICT.colors[1].hex : dotColor(v, [])}"></span>${VARIANT_LABELS[v]}</th>
           <td><div class="fmts">${districtFormats(v).map(f => `<a class="fmt" href="${logoPath(DISTRICT.slug, 'primary', v, f)}" download aria-label="RISD logo, ${VARIANT_LABELS[v]}, ${f.toUpperCase()}">${f.toUpperCase()}</a>`).join('')}</div></td></tr>`).join('')}
       </tbody></table>
+      ${allLogosButton(DISTRICT.slug, 'RISD logos', DISTRICT.zip_url)}
+      <hr class="res-rule">
       <a class="res-callout" href="#resources">
         <span><strong>District Resources</strong>
-        Department and program logos, common graphics, templates, and which file type to use.</span>
+        Central department and program logos, common graphics and templates.</span>
         <span class="arrow" aria-hidden="true">→</span>
       </a>
-      ${allLogosButton(DISTRICT.slug, 'RISD logos', DISTRICT.zip_url)}
     </div>
     <div class="part" aria-label="RISD colors">
       <div class="mini-colors">${DISTRICT.colors.map(col => `<div class="mini-color">
