@@ -111,6 +111,16 @@ input[type="search"]:focus { border-color: var(--accent); outline: none; box-sha
 /* ---------- Sections ---------- */
 section.block { padding: 56px 0; border-top: 1px solid var(--line); }
 .block-head { display: grid; gap: 8px; margin-bottom: 32px; max-width: 64ch; }
+/* Optional intro text at the top of a campus page (the sheet's "intro" column) */
+.intro-block { border-top: none; padding: 48px 0 8px; }
+.intro-block + section.block { border-top: none; }
+.intro-text { max-width: 70ch; border-left: 5px solid var(--campus); padding: 4px 0 4px 24px; font-size: 17px; line-height: 1.6; }
+.intro-text > * + * { margin-top: 12px; }
+.intro-text h3 { font-size: 21px; font-weight: 800; margin-top: 22px; }
+.intro-text h3:first-child { margin-top: 0; }
+.intro-text ul { padding-left: 22px; }
+.intro-text li + li { margin-top: 4px; }
+.intro-text a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .block-head h2 { font-size: 30px; font-weight: 800; }
 
 /* Keep the logo intact: visual gallery + full rule list */
@@ -397,6 +407,8 @@ const CONFIG = {
 /* =========================================================
    "CAMPUSES" TAB (row 1 = these headers, any order)
    slug, name, level, mascot, established, note,
+   intro      (optional: longer text at the top of the page. Each line is a paragraph;
+               "# " = small heading, "- " = bullet, **bold**, links detected automatically)
    thumbnail  (optional: directory image that isn't a download, e.g. "learning-community.png"
                in images/thumbnails/, or a full web address)
    color1_hex, color1_pms   (repeat for color2–color6;
@@ -928,6 +940,29 @@ async function downloadAsIs(href) {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } catch { location.href = href; }
 }
+/* ---------- Page intro text ----------
+   The sheet's "intro" column: optional text shown at the top of a campus page, under the header.
+   In the cell, each line is a paragraph (Cmd-Return / Ctrl-Enter starts a new line).
+   A line starting with "# " is a small heading, lines starting with "- " make a bullet list,
+   **double asterisks** make bold text, and web addresses and email addresses become links. */
+function introHTML(text) {
+  const inline = t => esc(t)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\b(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])([\w.+-]+@[\w-]+\.[\w.-]*\w)/g, '$1<a href="mailto:$2">$2</a>');
+  const out = []; let list = [];
+  const flush = () => { if (list.length) { out.push(`<ul>${list.map(li => `<li>${inline(li)}</li>`).join('')}</ul>`); list = []; } };
+  String(text).split(/\r?\n/).map(l => l.trim()).forEach(line => {
+    if (!line) return flush();
+    const bullet = line.match(/^[-•*]\s+(.*)$/);
+    if (bullet) return list.push(bullet[1]);
+    flush();
+    const head = line.match(/^#+\s+(.*)$/);
+    out.push(head ? `<h3>${inline(head[1])}</h3>` : `<p>${inline(line)}</p>`);
+  });
+  flush();
+  return out.join('');
+}
 function districtFormats(v) {
   const list = formatsFor(v);
   if (!MANIFEST || !MANIFEST[DISTRICT.slug]) return list;
@@ -1030,6 +1065,8 @@ function renderCampus(c) {
         </div>
       </div>
     </div></div>
+
+    ${c.intro ? `<section class="block intro-block" id="intro"><div class="wrap"><div class="intro-text">${introHTML(c.intro)}</div></div></section>` : ''}
 
     <section class="block" id="logos"><div class="wrap">
       ${groups.length ? '' : `<div class="block-head"><h2>Campus logos</h2></div><div class="empty"><p><strong>Logo files for ${esc(c.name)} haven’t been added yet.</strong></p><p class="muted">Email <a href="${mailto(CONFIG.CONTACT_EMAIL, `Logo files: ${c.name}`)}">Kristin Odom</a> if you need them now.</p></div>`}
