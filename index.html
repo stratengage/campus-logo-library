@@ -432,7 +432,9 @@ const CONFIG = {
    group, it still gets the standard three as its campus logos.
 
    "TEMPLATES" TAB (optional): wording on the template cards
-   template, slug, title, description, button, note, source
+   template, slug, title, description, button, note, source, link
+     link     → a link used for every campus (blank slug) or one campus, e.g. a shared
+                Google Drive folder; a campus's own <template>_url column wins over it
      template → letterhead, slides, canva, newsletter, or a new name like "flyer"
                 (new ones read their link from a "flyer_url" column on the Campuses tab)
      slug     → blank for every campus, or one campus's slug for just that campus
@@ -1185,7 +1187,8 @@ const BUILTIN_TEMPLATES = {
     note: 'Typing on printed letterhead? Set margins to top 2.625", bottom 1.125", left and right 1".' },
   slides: { tool: 'Google Slides', title: 'Slide deck', description: 'Preview the deck, then click “Use Template” to get your own copy. The original stays clean.', button: 'Preview template', note: '' },
   canva: { tool: 'Canva', title: 'Social media posts', description: 'Announcements, new hire welcomes, and celebration posts. A free Canva account is all you need.', button: 'Open in Canva', note: '' },
-  newsletter: { tool: 'ParentSquare', title: 'Newsletter', description: 'A newsletter template in campus colors.', button: 'Open template', note: '' }
+  newsletter: { tool: 'ParentSquare', title: 'Newsletter', description: 'A newsletter template in campus colors.', button: 'Open template', note: '' },
+  folder: { tool: 'Google Drive', title: 'Template folder', description: 'More templates and files for this campus, all in one Google Drive folder.', button: 'Open folder', note: '' }
 };
 function templates(c) {
   const norm = v => (v || '').trim().toLowerCase();
@@ -1233,7 +1236,9 @@ function templates(c) {
     if (own) ['title', 'description', 'button', 'note'].forEach(f => { if (own[f]) w[f] = own[f]; });
     if (own?.source) w.tool = own.source;
 
-    const value = key === 'letterhead' ? (c.letterhead_url || c.envelope_url) : c[`${key}_url`];
+    // A link on the Templates tab applies to every campus (blank slug) or one campus;
+    // a link in the campus's own column on the Campuses tab wins over both.
+    const value = key === 'letterhead' ? (c.letterhead_url || c.envelope_url) : (c[`${key}_url`] || own?.link || g?.link);
     if (!value) return;
     const open = url => url && /^https?:/.test(url) ? previewLink(url) : url;
     const actions = key === 'letterhead'
