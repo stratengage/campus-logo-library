@@ -990,7 +990,8 @@ function introHTML(text) {
      title, description, button, source (small label above a link card's title)
      set, version files rows: the logo set, and optionally one version in it
      link         link rows: the address
-     preview      link rows: image in images/resources/ (or a web address) */
+     preview      link rows: image in images/resources/, images/thumbnails/ or images/templates/
+                  (or a web address) */
 const RES_SLUG = 'resources';
 const resKey = t => (t || '').trim().toLowerCase();
 function resourceFiles(set, onlyVersion) {
@@ -1060,7 +1061,9 @@ function renderResources() {
     const title = r.title || 'Resource';
     if (!live) return `<div class="tpl soon"><div class="body">${tool}<h3>${esc(title)}</h3><p>${esc(raw)}</p></div></div>`;
     const pv = (r.preview || '').trim();
-    const preview = imgChain([pv && (/^https?:/.test(pv) ? pv : `images/resources/${pv}`), driveThumb(raw)], r.source || title);
+    // A preview file name is looked for in images/resources/, then images/thumbnails/, then images/templates/
+    const local = pv && !/^https?:/.test(pv) ? ['resources', 'thumbnails', 'templates'].map(d => `images/${d}/${pv}`) : [];
+    const preview = imgChain([...(pv && /^https?:/.test(pv) ? [pv] : local), driveThumb(raw)], r.source || title);
     return `<div class="tpl">${preview}<div class="body">${tool}<h3>${esc(title)}</h3>${r.description ? `<p>${esc(r.description)}</p>` : ''}
       <div class="actions"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${esc(r.button || 'Open')}</a></div></div></div>`;
   };
