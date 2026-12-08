@@ -77,8 +77,9 @@ p { margin: 0; }
 .district .fmt { flex: 0 0 calc((100% - 12px) / 3); text-align: center; font-size: var(--t-sm); padding: 6px 0; }
 
 .logo-dl + .templates, .templates + .logo-dl { margin-top: 20px; }
-.res-rule { border: none; border-top: 1px solid var(--line); margin: 18px 0 0; }
-.res-rule + .res-callout { margin-top: 18px; }
+/* Runs edge to edge across the panel, like the line between the panel's parts */
+.res-rule { border: none; border-top: 1px solid var(--line); margin: 20px -22px 20px; }
+.res-rule + .res-callout { margin-top: 0; }
 .res-callout { margin-top: 14px; display: flex; align-items: center; gap: 14px; padding: 14px 16px; background: var(--surface); border-radius: var(--radius-sm); color: var(--ink-2); text-decoration: none; font-size: var(--t-sm); line-height: 1.45; border: 1.5px solid transparent; transition: border-color .15s, background .15s; }
 .res-callout strong { display: block; color: var(--risd-blue); font-size: 16px; margin-bottom: 2px; }
 .res-callout .arrow { margin-left: auto; font-size: 20px; color: var(--risd-blue); }
