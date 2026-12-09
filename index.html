@@ -378,7 +378,6 @@ footer { padding: 28px 0 40px; font-size: 14px; color: var(--ink-3); }
 
 <div class="toast" role="status" aria-live="polite"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 /* =========================================================
    CONFIG
@@ -572,12 +571,26 @@ function parseCSV(text) {
   if (cell || row.length) { row.push(cell); rows.push(row); }
   return rows;
 }
+// Google Sheets usually answers in a second or two, but now and then a request stalls.
+// Each request gets a time limit, and a stalled or failed one is tried once more.
+async function fetchWithin(url, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    const text = await res.text();
+    return { res, text };
+  } finally { clearTimeout(timer); }
+}
 async function fetchTab(gid) {
   const url = `https://docs.google.com/spreadsheets/d/${CONFIG.SHEET_ID}/export?format=csv&gid=${gid}`;
-  let res;
-  try { res = await fetch(url); } catch { throw new Error('The browser couldn’t reach Google Sheets (offline, or blocked because the page was opened straight from the hard drive).'); }
+  let res, text;
+  for (const ms of [8000, 15000]) {
+    try { ({ res, text } = await fetchWithin(ms === 8000 ? url : `${url}&retry=${Date.now()}`, ms)); if (res.ok) break; }
+    catch { res = null; }
+  }
+  if (!res) throw new Error('The browser couldn’t reach Google Sheets (offline, or blocked because the page was opened straight from the hard drive).');
   if (!res.ok) throw new Error(`Google Sheets answered with error ${res.status} for tab ${gid}.`);
-  const text = await res.text();
   if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('Google Sheets sent a sign-in page instead of data. The sheet may no longer be shared as “Anyone with the link.”');
   const [header, ...rows] = parseCSV(text);
   if (!header) return [];
@@ -588,24 +601,44 @@ async function fetchTab(gid) {
 // saved in this file, and shows a small notice so you know it isn't live.
 let dataNotice = '';
 async function loadData() {
-  if (!CONFIG.SHEET_ID) return [SAMPLE_CAMPUSES, SAMPLE_LOGOS];
+  if (!CONFIG.SHEET_ID) return [SAMPLE_CAMPUSES, SAMPLE_LOGOS, [], []];
   const [c, l, t, r] = await Promise.allSettled([
     fetchTab(CONFIG.CAMPUS_GID),
     CONFIG.LOGOS_GID ? fetchTab(CONFIG.LOGOS_GID) : Promise.resolve([]),
     CONFIG.TEMPLATES_GID ? fetchTab(CONFIG.TEMPLATES_GID) : Promise.resolve([]),
     CONFIG.RESOURCES_GID ? fetchTab(CONFIG.RESOURCES_GID) : Promise.resolve([])
   ]);
-  tplRows = t.status === 'fulfilled' ? t.value.filter(x => x.template) : [];
-  resRows = r.status === 'fulfilled' ? r.value.filter(x => x.type || x.title || x.section) : [];
+  const tpl = t.status === 'fulfilled' ? t.value.filter(x => x.template) : [];
+  const res = r.status === 'fulfilled' ? r.value.filter(x => x.type || x.title || x.section) : [];
   if (r.status === 'rejected') console.warn('Resources tab didn’t load:', r.reason.message);
   if (t.status === 'rejected') console.warn('Templates tab didn’t load:', t.reason.message);
   const logos = l.status === 'fulfilled' ? l.value.filter(x => x.slug && x.type) : [];
   if (l.status === 'rejected') console.warn('Logos tab didn’t load:', l.reason.message);
   const list = c.status === 'fulfilled' ? c.value.filter(x => x.slug && x.name) : [];
-  if (list.length) return [list, logos];
+  if (list.length) return [list, logos, tpl, res];
   dataNotice = c.status === 'rejected' ? c.reason.message : 'The Campuses tab came back empty. Check CAMPUS_GID.';
   console.warn('Using saved campus data:', dataNotice);
-  return [SAMPLE_CAMPUSES, logos];
+  return [SAMPLE_CAMPUSES, logos, tpl, res];
+}
+/* ---------- Fast repeat visits ----------
+   The last sheet data that loaded is kept in this browser. The next visit shows it right away,
+   then checks the sheet in the background and updates the page if anything changed. */
+const CACHE_KEY = `brand-library-sheet-${CONFIG.SHEET_ID}`;
+function readCache() {
+  try { const c = JSON.parse(localStorage.getItem(CACHE_KEY)); return c && Array.isArray(c.campuses) && c.campuses.length ? c : null; } catch { return null; }
+}
+function writeCache() {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ campuses, logoRows, tplRows, resRows, saved: Date.now() })); } catch {}
+}
+const snapshot = () => JSON.stringify([campuses, logoRows, tplRows, resRows]);
+// Draw the current page again without moving the reader
+function rerender() {
+  const y = window.scrollY, focused = document.activeElement;
+  if (focused && focused.matches?.('input, textarea')) return;   // don't redraw under someone typing
+  const [slug] = decodeURIComponent(location.hash.slice(1)).split('/');
+  if (slug === 'resources') renderResources();
+  else { const c = campuses.find(x => x.slug === slug); c ? renderCampus(c) : renderHome(); }
+  window.scrollTo(0, y);
 }
 
 /* =========================================================
@@ -920,9 +953,13 @@ function allLogosButton(slug, label, override) {
 async function downloadAll(btn) {
   const slug = btn.dataset.zip, label = btn.dataset.label, names = zipFiles(slug);
   if (location.protocol === 'file:') return toast('Download all works on the live site, or when previewing with the local server.');
-  if (!window.JSZip) return toast('Couldn’t build the download. Check your internet connection and try again.');
   const original = btn.textContent;
   btn.disabled = true;
+  if (!window.JSZip) {
+    btn.textContent = 'Getting ready…';
+    try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 15000); } catch {}
+    if (!window.JSZip) { btn.textContent = original; btn.disabled = false; return toast('Couldn’t build the download. Check your internet connection and try again.'); }
+  }
   try {
     const zip = new JSZip();
     const multi = new Set(names.map(n => parseLogoFile(slug, n)?.set)).size > 1;
@@ -1489,26 +1526,57 @@ window.addEventListener('hashchange', route);
 
 // The logo file list is loaded fresh on every visit (the ?v= stops browsers and the host
 // from serving an older copy), so new logos show up as soon as the new list is uploaded.
-function loadManifest() {
-  return new Promise(resolve => {
+function loadScript(src, ms) {
+  return new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = `images/logos/manifest.js?v=${Date.now()}`;
-    s.onload = s.onerror = () => {
-      MANIFEST = window.LOGO_FILES || null;
-      LABELS = Object.assign({ names: {}, sets: {}, variants: {} }, window.LOGO_LABELS || {});
-      resolve();
-    };
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    s.src = src;
+    s.onload = () => { clearTimeout(timer); resolve(); };
+    s.onerror = () => { clearTimeout(timer); reject(new Error('failed')); };
     document.head.appendChild(s);
   });
 }
+async function loadManifest() {
+  try { await loadScript(`images/logos/manifest.js?v=${Date.now()}`, 10000); } catch {}
+  MANIFEST = window.LOGO_FILES || null;
+  LABELS = Object.assign({ names: {}, sets: {}, variants: {} }, window.LOGO_LABELS || {});
+}
 (async () => {
-  await loadManifest();
+  const slowTimer = setTimeout(() => {
+    const el = document.querySelector('#app .loading');
+    if (el) el.innerHTML = `Still loading… this can take a few more seconds.<br><button class="btn ghost" type="button" onclick="location.reload()" style="margin-top:14px">Reload the page</button>`;
+  }, 6000);
+  const manifestReady = loadManifest();
+  const fresh = CONFIG.SHEET_ID ? loadData().then(d => ({ d }), err => ({ err })) : null;
+  const cached = CONFIG.SHEET_ID && readCache();
+
+  if (cached) {
+    // Repeat visit: show the saved copy now, then swap in the latest sheet data when it arrives
+    ({ campuses, logoRows, tplRows, resRows } = cached);
+    await manifestReady;
+    clearTimeout(slowTimer);
+    try { route(); } catch (err) { console.error(err); }
+    const before = snapshot();
+    fresh.then(({ d }) => {
+      if (!d || dataNotice) return;   // sheet unreachable: keep the saved copy quietly
+      [campuses, logoRows, tplRows, resRows] = d;
+      writeCache();
+      if (snapshot() !== before) rerender();
+    });
+    return;
+  }
+
+  await manifestReady;
   try {
-    [campuses, logoRows] = await loadData();
+    const result = fresh ? await fresh : { d: await loadData() };
+    if (result.err) throw result.err;
+    [campuses, logoRows, tplRows, resRows] = result.d;
+    if (!dataNotice && CONFIG.SHEET_ID) writeCache();
   } catch (err) {
     [campuses, logoRows] = [SAMPLE_CAMPUSES, []];
     dataNotice = err.message;
   }
+  clearTimeout(slowTimer);
   if (dataNotice) {
     document.body.insertAdjacentHTML('afterbegin', `<div class="data-notice" role="status">
       <strong>Showing saved campus data.</strong> The Google Sheet didn’t load, so recent sheet edits may be missing. ${esc(dataNotice)}</div>`);
