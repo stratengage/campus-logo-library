@@ -1263,11 +1263,20 @@ function renderCampus(c) {
   const fonts = FONT_ROLES.filter(r => c[r.key]).map(r => ({ ...r, ...parseFont(c[r.key]) }));
   fonts.forEach(loadFont);
   const tpls = templates(c);
+  // Section heading: a "heading" row on the Templates tab (blank slug = every campus, or one campus)
+  const headRow = slug => tplRows.find(r => resKey(r.template) === 'heading' && resKey(r.slug) === slug);
+  const ownHead = headRow(c.slug), allHead = headRow('');
+  const tplHead = {
+    title: ownHead?.title || allHead?.title || 'Templates and graphic assets',
+    // With a heading row, a blank description means none
+    description: ownHead || allHead ? ownHead?.description || allHead?.description || ''
+      : 'Starting points for campus communications. Edit them to fit your needs.'
+  };
   const meta = [c.mascot, c.established && `Est. ${c.established}`].filter(Boolean).map(esc).join(' • ');
 
   const sections = [
     ['logos', 'Logos'], ['intact', 'Logo rules'], pal.length && ['colors', 'Colors'],
-    tpls.length && ['templates', 'Templates'], fonts.length && ['fonts', 'Fonts']
+    tpls.length && ['templates', tplHead.title], fonts.length && ['fonts', 'Fonts']
   ].filter(Boolean);
 
   $('#app').innerHTML = `
@@ -1330,8 +1339,8 @@ function renderCampus(c) {
 
     ${tpls.length ? `
     <section class="block" id="templates"><div class="wrap">
-      <div class="block-head"><h2>Templates</h2>
-        <p class="muted">Starting points for campus communications. Edit them to fit your needs.</p></div>
+      <div class="block-head"><h2>${esc(tplHead.title)}</h2>
+        ${tplHead.description ? `<p class="muted">${esc(tplHead.description)}</p>` : ''}</div>
       <div class="templates">${tpls.join('')}</div>
     </div></section>` : ''}
     ${fonts.length ? `
@@ -1414,7 +1423,7 @@ function templates(c) {
   const everyone = key => tplRows.find(r => norm(r.template) === key && !norm(r.slug));
   const forCampus = key => tplRows.find(r => norm(r.template) === key && norm(r.slug) === c.slug);
   // Order follows the Templates tab; built-ins it doesn't list keep their usual place at the end
-  const keys = [...new Set([...tplRows.filter(r => !norm(r.slug)).map(r => norm(r.template)), ...Object.keys(BUILTIN_TEMPLATES)])].filter(Boolean);
+  const keys = [...new Set([...tplRows.filter(r => !norm(r.slug)).map(r => norm(r.template)), ...Object.keys(BUILTIN_TEMPLATES)])].filter(k => k && k !== 'heading');
   // A second or third template of the same kind comes from a numbered column on the
   // Campuses tab (canva2_url, slides3_url, …) and slots in right after the first one.
   const expanded = [];
