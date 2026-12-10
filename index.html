@@ -1275,8 +1275,8 @@ function renderCampus(c) {
   const meta = [c.mascot, c.established && `Est. ${c.established}`].filter(Boolean).map(esc).join(' • ');
 
   const sections = [
-    ['logos', 'Logos'], ['intact', 'Logo rules'], pal.length && ['colors', 'Colors'],
-    tpls.length && ['templates', tplHead.title], fonts.length && ['fonts', 'Fonts']
+    ['logos', 'Logos'], ['intact', 'Logo rules'], tpls.length && ['templates', tplHead.title],
+    pal.length && ['colors', 'Colors'], fonts.length && ['fonts', 'Fonts']
   ].filter(Boolean);
 
   $('#app').innerHTML = `
@@ -1322,6 +1322,12 @@ function renderCampus(c) {
       ${intactSection(logoImg(c, lead, ''), 'Keep your logo intact', 'Use logo files exactly as downloaded, and resize by dragging a corner so proportions stay locked.')}
     </div></section>
 
+    ${tpls.length ? `
+    <section class="block" id="templates"><div class="wrap">
+      <div class="block-head"><h2>${esc(tplHead.title)}</h2>
+        ${tplHead.description ? `<p class="muted">${esc(tplHead.description)}</p>` : ''}</div>
+      <div class="templates">${tpls.join('')}</div>
+    </div></section>` : ''}
     ${pal.length ? `
     <section class="block" id="colors"><div class="wrap">
       <div class="block-head"><h2>Colors</h2>
@@ -1337,12 +1343,6 @@ function renderCampus(c) {
       </div>
     </div></section>` : ''}
 
-    ${tpls.length ? `
-    <section class="block" id="templates"><div class="wrap">
-      <div class="block-head"><h2>${esc(tplHead.title)}</h2>
-        ${tplHead.description ? `<p class="muted">${esc(tplHead.description)}</p>` : ''}</div>
-      <div class="templates">${tpls.join('')}</div>
-    </div></section>` : ''}
     ${fonts.length ? `
     <section class="block" id="fonts"><div class="wrap">
       <div class="block-head"><h2>Fonts</h2>
